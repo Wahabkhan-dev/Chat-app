@@ -9,6 +9,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { fetchTempFileInfo } from './tempFiles';
+import { getSignedUrl } from './fileUrl';
 
 const _rawApiUrl = process.env.NEXT_PUBLIC_API_URL || '';
 const BASE_URL = _rawApiUrl.startsWith('http')
@@ -151,9 +152,20 @@ async function run(id: string, source: DownloadSource) {
   }
 
   try {
-    let res: Response;
+    let res: Response | null = null;
+    if (source.key) {
+      // Fetch straight from R2 via a signed URL — going through the backend proxy caps speed at
+      // the server's bandwidth and doubles the hops. Falls back to the proxy if R2 refuses (CORS).
+      // no-store: an <img> may have cached this URL without CORS headers, which would fail the read.
+      try {
+        const direct = await fetch(await getSignedUrl(source.key), { signal: controller.signal, cache: 'no-store' });
+        if (direct.ok) res = direct;
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') throw err;
+      }
+    }
     try {
-      res = await fetch(requestUrl, { headers, signal: controller.signal });
+      res ??= await fetch(requestUrl, { headers, signal: controller.signal });
     } catch (err) {
       // A direct URL on another origin can fail CORS — hand it to the browser instead.
       if (!source.key && (err as Error).name !== 'AbortError') {
