@@ -130,9 +130,9 @@ const SettingsPage: React.FC = () => {
 
   useEffect(() => { loadMyTempFiles(); }, []);
 
-  const handleTempFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const [tempDragActive, setTempDragActive] = useState(false);
+
+  const uploadTempFileNow = async (file: File) => {
     setTempUploading(true);
     setTempUploadProgress(0);
     setTempResult(null);
@@ -147,6 +147,22 @@ const SettingsPage: React.FC = () => {
       setTempUploading(false);
       if (tempFileInputRef.current) tempFileInputRef.current.value = '';
     }
+  };
+
+  const handleTempFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await uploadTempFileNow(file);
+  };
+
+  const handleTempFileDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setTempDragActive(false);
+    if (tempUploading) return;
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    await uploadTempFileNow(file);
   };
 
   const handleCopyCode = () => {
@@ -654,10 +670,19 @@ const SettingsPage: React.FC = () => {
           </TabsContent>
 
           <TabsContent value="tempfiles" className="space-y-6 animate-in fade-in slide-in-from-bottom-2">
-            <div className="bg-card rounded-2xl border border-border shadow-sm p-4 md:p-8">
+            <div
+              className={cn(
+                "bg-card rounded-2xl border shadow-sm p-4 md:p-8 transition-colors",
+                tempDragActive ? "border-primary border-dashed bg-primary/5" : "border-border"
+              )}
+              onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); if (!tempUploading) setTempDragActive(true); }}
+              onDragLeave={(e) => { e.preventDefault(); e.stopPropagation(); setTempDragActive(false); }}
+              onDrop={handleTempFileDrop}
+            >
               <h3 className="text-lg font-bold mb-1 font-headline">Share a Temporary File</h3>
               <p className="text-sm text-muted-foreground mb-6 font-medium leading-relaxed">
                 No size limit. Pick how long it should stay available (up to 3 days) — after that it's deleted automatically. Anyone with the code can download it, no login required.
+                {' '}Or just drag a file in and drop it anywhere in this box.
               </p>
 
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 mb-6">
