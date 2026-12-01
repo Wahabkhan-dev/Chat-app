@@ -18,6 +18,7 @@ const TopBar: React.FC<{ onCreateUser: () => void }> = ({ onCreateUser }) => {
   const [searchTab, setSearchTab] = useState<'chats' | 'usersGroups'>('chats');
   const [messageResults, setMessageResults] = useState<MessageSearchResult[]>([]);
   const [messageSearchLoading, setMessageSearchLoading] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const currentUserId = String(state.currentUser?.id || '');
 
@@ -101,6 +102,45 @@ const TopBar: React.FC<{ onCreateUser: () => void }> = ({ onCreateUser }) => {
     setShowSearchResults(false);
   };
 
+  // Flat, keyboard-navigable view of whichever tab is currently showing — lets arrow
+  // keys/Enter work the same way regardless of whether the list is message hits or
+  // people/groups. Inactive users are skipped since clicking them is a no-op anyway.
+  type FlatItem =
+    | { kind: 'message'; result: MessageSearchResult }
+    | { kind: 'dm'; user: any }
+    | { kind: 'group'; group: any };
+
+  const flatItems: FlatItem[] = useMemo(() => {
+    if (searchTab === 'chats') {
+      return messageResults.map(result => ({ kind: 'message' as const, result }));
+    }
+    if (!searchResults) return [];
+    return [
+      ...searchResults.people.filter(u => u.isActive !== false).map(user => ({ kind: 'dm' as const, user })),
+      ...searchResults.groups.map(group => ({ kind: 'group' as const, group })),
+    ];
+  }, [searchTab, messageResults, searchResults]);
+
+  useEffect(() => { setHighlightedIndex(0); }, [searchTab, globalSearch]);
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!showSearchResults || flatItems.length === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightedIndex(i => Math.min(i + 1, flatItems.length - 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightedIndex(i => Math.max(i - 1, 0));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const item = flatItems[highlightedIndex];
+      if (!item) return;
+      if (item.kind === 'message') handleSelectMessageResult(item.result);
+      else if (item.kind === 'dm') handleSelectResult('dm', item.user);
+      else handleSelectResult('group', item.group);
+    }
+  };
+
   return (
     <div className="h-14 border-b bg-card text-card-foreground hidden md:flex items-center justify-between px-3 md:px-6 shrink-0 relative z-50 shadow-sm gap-2">
       <div className="flex-1 max-w-2xl relative mx-auto group" ref={searchContainerRef}>
@@ -113,6 +153,7 @@ const TopBar: React.FC<{ onCreateUser: () => void }> = ({ onCreateUser }) => {
             value={globalSearch}
             onChange={(e) => { setGlobalSearch(e.target.value); setShowSearchResults(true); }}
             onFocus={() => setShowSearchResults(true)}
+            onKeyDown={handleSearchKeyDown}
           />
           {globalSearch && <button className="absolute right-3 top-1/2 -translate-y-1/2 p-1 hover:bg-muted rounded-full" onClick={() => { setGlobalSearch(''); setShowSearchResults(false); }}><X className="h-4 w-4 text-muted-foreground" /></button>}
         </div>
@@ -155,13 +196,17 @@ const TopBar: React.FC<{ onCreateUser: () => void }> = ({ onCreateUser }) => {
                 <div>
                   <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mb-3 px-2">Messages</h4>
                   <div className="space-y-1">
-                    {messageResults.map(result => {
+                    {messageResults.map((result, idx) => {
                       const conv = resolveConversation(result.conversationId);
                       return (
                         <div
                           key={result.id}
-                          className="flex items-center gap-3 p-2.5 rounded-xl transition-all hover:bg-muted cursor-pointer"
+                          className={cn(
+                            "flex items-center gap-3 p-2.5 rounded-xl transition-all cursor-pointer",
+                            idx === highlightedIndex ? "bg-primary/10 ring-1 ring-primary/30" : "hover:bg-muted"
+                          )}
                           onClick={() => handleSelectMessageResult(result)}
+                          onMouseEnter={() => setHighlightedIndex(idx)}
                         >
                           {conv.type === 'dm' ? (
                             <Avatar name={conv.name} src={conv.avatar} size="sm" />
@@ -192,16 +237,21 @@ const TopBar: React.FC<{ onCreateUser: () => void }> = ({ onCreateUser }) => {
                   <div>
                     <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mb-3 px-2">People</h4>
                     <div className="space-y-1">
-                      {searchResults.people.map(u => (
+                      {searchResults.people.map(u => {
+                        const flatIdx = flatItems.findIndex(fi => fi.kind === 'dm' && fi.user.id === u.id);
+                        return (
                         <div
                           key={u.id}
                           className={cn(
                             "flex items-center gap-3 p-2.5 rounded-xl transition-all",
                             u.isActive === false
                               ? "opacity-60 cursor-default"
-                              : "hover:bg-muted cursor-pointer"
+                              : flatIdx === highlightedIndex
+                                ? "bg-primary/10 ring-1 ring-primary/30 cursor-pointer"
+                                : "hover:bg-muted cursor-pointer"
                           )}
                           onClick={() => u.isActive !== false && handleSelectResult('dm', u)}
+                          onMouseEnter={() => flatIdx !== -1 && setHighlightedIndex(flatIdx)}
                         >
                           <Avatar
                             name={u.name}
@@ -220,7 +270,8 @@ const TopBar: React.FC<{ onCreateUser: () => void }> = ({ onCreateUser }) => {
                             </div>
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -228,15 +279,26 @@ const TopBar: React.FC<{ onCreateUser: () => void }> = ({ onCreateUser }) => {
                   <div>
                     <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mb-3 px-2">Work Groups</h4>
                     <div className="space-y-1">
-                      {searchResults.groups.map(g => (
-                        <div key={g.id} className="flex items-center gap-3 p-2.5 hover:bg-muted rounded-xl cursor-pointer transition-all" onClick={() => handleSelectResult('group', g)}>
+                      {searchResults.groups.map(g => {
+                        const flatIdx = flatItems.findIndex(fi => fi.kind === 'group' && fi.group.id === g.id);
+                        return (
+                        <div
+                          key={g.id}
+                          className={cn(
+                            "flex items-center gap-3 p-2.5 rounded-xl cursor-pointer transition-all",
+                            flatIdx === highlightedIndex ? "bg-primary/10 ring-1 ring-primary/30" : "hover:bg-muted"
+                          )}
+                          onClick={() => handleSelectResult('group', g)}
+                          onMouseEnter={() => flatIdx !== -1 && setHighlightedIndex(flatIdx)}
+                        >
                           <div className="h-9 w-9 rounded-xl bg-secondary flex items-center justify-center text-white font-bold text-xs shrink-0 shadow-sm">{g.name[0]}</div>
                           <div className="flex-1 min-w-0">
                             <p className="text-sm font-bold text-foreground truncate">{g.name}</p>
                             <p className="text-[10px] text-muted-foreground font-bold uppercase tracking-tighter">{g.members.length} Members</p>
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}

@@ -139,6 +139,30 @@ const AppShell: React.FC = () => {
     }
   }, [state.activeView]);
 
+  // Escape "minimizes" the currently open chat — on mobile that means sliding back to the
+  // conversation list (same as the chat header's back arrow); on desktop it deselects the
+  // active conversation so ChatArea falls back to its empty state. Only fires when nothing
+  // else owns Escape right now (a modal, the custom right-click menus, editing a message,
+  // etc.) — those each close themselves first on their own Escape listener, and bailing out
+  // here whenever one is open means this never also yanks the whole chat out from under them.
+  useEffect(() => {
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (state.activeModal) return;
+      if (state.chatUI.editingMessageId) return;
+      if (state.replyingTo || state.forwardingMessage) return;
+      if (!state.activeConversation) return;
+
+      if (typeof window !== 'undefined' && window.innerWidth < 768) {
+        setMobileSidebarOpen(true);
+      } else {
+        dispatch({ type: 'SET_ACTIVE_CONVERSATION', payload: null });
+      }
+    };
+    document.addEventListener('keydown', handleEscape);
+    return () => document.removeEventListener('keydown', handleEscape);
+  }, [state.activeModal, state.chatUI.editingMessageId, state.replyingTo, state.forwardingMessage, state.activeConversation, dispatch]);
+
   // PWA taskbar badge: show number of conversations with unread messages
   useEffect(() => {
     const nav = navigator as any;
