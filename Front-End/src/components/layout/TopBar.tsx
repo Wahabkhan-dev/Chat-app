@@ -2,23 +2,22 @@
 "use client";
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { useAppContext } from '@/context/AppContext';
-import { Search, UserPlus, X } from 'lucide-react';
+import { Search, UserPlus, X, Loader2 } from 'lucide-react';
 import { Avatar } from '../ui/avatar';
 import { cn } from '@/lib/utils';
 import NotificationBell from './NotificationBell';
-
-function getDmConvId(id1: string | undefined, id2: string | undefined): string {
-  const a = Number(id1);
-  const b = Number(id2);
-  return `dm_${Math.min(a, b)}_${Math.max(a, b)}`;
-}
+import { searchMessages, toPlainText, MIN_SEARCH_LENGTH, type MessageSearchResult } from '@/services/search';
 
 const TopBar: React.FC<{ onCreateUser: () => void }> = ({ onCreateUser }) => {
   const { state, dispatch } = useAppContext();
+  const router = useRouter();
   const [globalSearch, setGlobalSearch] = useState('');
   const [showSearchResults, setShowSearchResults] = useState(false);
   const [searchTab, setSearchTab] = useState<'chats' | 'usersGroups'>('chats');
+  const [messageResults, setMessageResults] = useState<MessageSearchResult[]>([]);
+  const [messageSearchLoading, setMessageSearchLoading] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const currentUserId = String(state.currentUser?.id || '');
 
@@ -42,23 +41,50 @@ const TopBar: React.FC<{ onCreateUser: () => void }> = ({ onCreateUser }) => {
     };
   }, [globalSearch, state.users, state.groups]);
 
-  // "Chats" tab — only conversations the user actually has history with (DMs they've
-  // interacted with, or are a/were a member of a group), unlike the "Users & Groups" tab
-  // above which searches everyone regardless of whether a chat already exists.
-  const chatSearchResults = useMemo(() => {
-    if (globalSearch.length < 2) return null;
-    const query = globalSearch.toLowerCase();
-    const dms = state.users.filter(u => {
-      if (u.id === currentUserId || !u.name.toLowerCase().includes(query)) return false;
-      const meta = state.conversationMeta[getDmConvId(currentUserId, u.id)];
-      return !!(meta?.chatTracked || meta?.lastMessage);
-    });
-    const groups = state.groups.filter(g => {
-      if (!g.name.toLowerCase().includes(query)) return false;
-      return g.members.includes(currentUserId) || !!state.conversationMeta[g.id]?.leftAt;
-    });
-    return { dms, groups };
-  }, [globalSearch, state.users, state.groups, state.conversationMeta, currentUserId]);
+  // "Chats" tab — searches actual message CONTENT on the server (not just conversation
+  // names), same endpoint the in-conversation search panel uses. Debounced so every
+  // keystroke doesn't fire a request; a generation counter discards stale responses
+  // that resolve out of order (fast typing + network jitter).
+  const messageSearchGeneration = useRef(0);
+  useEffect(() => {
+    if (searchTab !== 'chats' || globalSearch.trim().length < MIN_SEARCH_LENGTH) {
+      setMessageResults([]);
+      setMessageSearchLoading(false);
+      return;
+    }
+    const generation = ++messageSearchGeneration.current;
+    setMessageSearchLoading(true);
+    const timer = setTimeout(async () => {
+      const results = await searchMessages(globalSearch.trim(), undefined, 30);
+      if (generation === messageSearchGeneration.current) {
+        setMessageResults(results);
+        setMessageSearchLoading(false);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [globalSearch, searchTab]);
+
+  // Resolve a message-search hit's conversation into a displayable {type, id, name, avatar}
+  // the same shape SET_ACTIVE_CONVERSATION expects — a DM's conversationId doesn't carry a
+  // name, so the other participant has to be looked up from the "dm_<a>_<b>" id itself.
+  const resolveConversation = (conversationId: string) => {
+    if (conversationId.startsWith('dm_')) {
+      const [, a, b] = conversationId.split('_');
+      const otherId = String(a) === currentUserId ? String(b) : String(a);
+      const other = state.users.find(u => String(u.id) === otherId);
+      return { type: 'dm' as const, id: conversationId, name: other?.name || 'User', avatar: other?.avatar || null };
+    }
+    const group = state.groups.find(g => g.id === conversationId);
+    return { type: 'group' as const, id: conversationId, name: group?.name || 'Group', avatar: null };
+  };
+
+  const handleSelectMessageResult = (result: MessageSearchResult) => {
+    dispatch({ type: 'SET_ACTIVE_CONVERSATION', payload: resolveConversation(result.conversationId) });
+    dispatch({ type: 'SET_ACTIVE_VIEW', payload: 'chat' });
+    try { router.replace(`${window.location.pathname}?focusMessageId=${result.id}`); } catch {}
+    setGlobalSearch('');
+    setShowSearchResults(false);
+  };
 
   const handleSelectResult = (type: 'dm' | 'group', item: any) => {
     let id: string;
@@ -115,48 +141,44 @@ const TopBar: React.FC<{ onCreateUser: () => void }> = ({ onCreateUser }) => {
             </div>
 
             {searchTab === 'chats' ? (
-              !chatSearchResults || (chatSearchResults.dms.length === 0 && chatSearchResults.groups.length === 0) ? (
+              messageSearchLoading ? (
+                <div className="text-center py-10 opacity-60">
+                  <Loader2 className="h-6 w-6 mx-auto mb-2 animate-spin text-primary" />
+                  <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Searching messages…</p>
+                </div>
+              ) : messageResults.length === 0 ? (
                 <div className="text-center py-10 opacity-50">
                   <Search className="h-10 w-10 mx-auto mb-2 text-muted-foreground" />
-                  <p className="text-sm font-bold uppercase tracking-widest">No matching chats</p>
+                  <p className="text-sm font-bold uppercase tracking-widest">No matching messages</p>
                 </div>
               ) : (
-                <div className="space-y-6">
-                  {chatSearchResults.dms.length > 0 && (
-                    <div>
-                      <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mb-3 px-2">Direct Messages</h4>
-                      <div className="space-y-1">
-                        {chatSearchResults.dms.map(u => (
-                          <div
-                            key={u.id}
-                            className="flex items-center gap-3 p-2.5 rounded-xl transition-all hover:bg-muted cursor-pointer"
-                            onClick={() => handleSelectResult('dm', u)}
-                          >
-                            <Avatar name={u.name} src={u.avatar} size="sm" status={u.status} showStatus />
-                            <div className="flex-1 min-w-0">
-                              <p className="text-sm font-bold text-foreground truncate">{u.name}</p>
+                <div>
+                  <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mb-3 px-2">Messages</h4>
+                  <div className="space-y-1">
+                    {messageResults.map(result => {
+                      const conv = resolveConversation(result.conversationId);
+                      return (
+                        <div
+                          key={result.id}
+                          className="flex items-center gap-3 p-2.5 rounded-xl transition-all hover:bg-muted cursor-pointer"
+                          onClick={() => handleSelectMessageResult(result)}
+                        >
+                          {conv.type === 'dm' ? (
+                            <Avatar name={conv.name} src={conv.avatar} size="sm" />
+                          ) : (
+                            <div className="h-9 w-9 rounded-xl bg-secondary flex items-center justify-center text-white font-bold text-xs shrink-0 shadow-sm">{conv.name[0]}</div>
+                          )}
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2">
+                              <p className="text-sm font-bold text-foreground truncate">{conv.name}</p>
+                              {result.sender && <span className="text-[10px] text-muted-foreground font-medium shrink-0">· {result.sender.name}</span>}
                             </div>
+                            <p className="text-xs text-muted-foreground truncate">{toPlainText(result.content)}</p>
                           </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  {chatSearchResults.groups.length > 0 && (
-                    <div>
-                      <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mb-3 px-2">Group Chats</h4>
-                      <div className="space-y-1">
-                        {chatSearchResults.groups.map(g => (
-                          <div key={g.id} className="flex items-center gap-3 p-2.5 hover:bg-muted rounded-xl cursor-pointer transition-all" onClick={() => handleSelectResult('group', g)}>
-                            <div className="h-9 w-9 rounded-xl bg-secondary flex items-center justify-center text-white font-bold text-xs shrink-0 shadow-sm">{g.name[0]}</div>
-                            <div className="flex-1 min-w-0">
-                              <p className="text-sm font-bold text-foreground truncate">{g.name}</p>
-                              <p className="text-[10px] text-muted-foreground font-bold uppercase tracking-tighter">{g.members.length} Members</p>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )
             ) : searchResults.people.length === 0 && searchResults.groups.length === 0 ? (
