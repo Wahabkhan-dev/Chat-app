@@ -19,6 +19,7 @@ import { getApiBaseUrl, getToken } from '@/lib/api';
 import { AUTO_REFRESH_INTERVAL_MS, useAutoRefreshCountdown } from '@/hooks/useAutoRefresh';
 import { uploadTempFile, fetchTempFileInfo, fetchMyTempFiles, TempFileUploadResult, MyTempFile, TempFileInfo } from '@/services/tempFiles';
 import { startDownload } from '@/services/downloadManager';
+import ChatStorageWipe, { WIPE_OWNER_USER_ID } from './ChatStorageWipe';
 
 function formatCountdown(ms: number): string {
   const totalSeconds = Math.ceil(ms / 1000);
@@ -554,6 +555,7 @@ const SettingsPage: React.FC = () => {
                 </div>
               </div>
             </div>
+            {String(state.currentUser?.id) === WIPE_OWNER_USER_ID && <ChatStorageWipe />}
           </TabsContent>
 
           <TabsContent value="appearance" className="space-y-6 animate-in fade-in slide-in-from-bottom-2">

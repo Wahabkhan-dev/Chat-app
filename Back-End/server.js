@@ -28,6 +28,7 @@ const messageReadsRoutes = require('./routes/messageReads');
 const fileMetadataRoutes = require('./routes/fileMetadata');
 const conversationMetadataRoutes = require('./routes/conversationMetadata');
 const pushRoutes = require('./routes/push');
+const maintenanceRoutes = require('./routes/maintenance');
 const { setupSocket } = require('./socket');
 const { cleanupExpiredData } = require('./services/sessionService');
 const { errorHandler } = require('./middleware/errorHandler');
@@ -133,6 +134,7 @@ app.use('/api/message-reads', messageReadsRoutes);
 app.use('/api/file-metadata', fileMetadataRoutes);
 app.use('/api/conversation-metadata', conversationMetadataRoutes);
 app.use('/api/push', pushRoutes);
+app.use('/api/maintenance', maintenanceRoutes);
 
 // Health check with optimization stats
 app.get('/api/health', (req, res) => {
