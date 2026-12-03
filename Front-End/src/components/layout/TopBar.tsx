@@ -15,7 +15,7 @@ const TopBar: React.FC<{ onCreateUser: () => void }> = ({ onCreateUser }) => {
   const router = useRouter();
   const [globalSearch, setGlobalSearch] = useState('');
   const [showSearchResults, setShowSearchResults] = useState(false);
-  const [searchTab, setSearchTab] = useState<'chats' | 'usersGroups'>('chats');
+  const [searchTab, setSearchTab] = useState<'chats' | 'usersGroups'>('usersGroups');
   const [messageResults, setMessageResults] = useState<MessageSearchResult[]>([]);
   const [messageSearchLoading, setMessageSearchLoading] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
@@ -164,20 +164,20 @@ const TopBar: React.FC<{ onCreateUser: () => void }> = ({ onCreateUser }) => {
               <button
                 className={cn(
                   "flex-1 text-xs font-bold uppercase tracking-widest py-2 rounded-lg transition-all",
-                  searchTab === 'chats' ? "bg-card shadow-sm text-primary" : "text-muted-foreground hover:text-foreground"
-                )}
-                onClick={() => setSearchTab('chats')}
-              >
-                Chats
-              </button>
-              <button
-                className={cn(
-                  "flex-1 text-xs font-bold uppercase tracking-widest py-2 rounded-lg transition-all",
                   searchTab === 'usersGroups' ? "bg-card shadow-sm text-primary" : "text-muted-foreground hover:text-foreground"
                 )}
                 onClick={() => setSearchTab('usersGroups')}
               >
                 Users &amp; Groups
+              </button>
+              <button
+                className={cn(
+                  "flex-1 text-xs font-bold uppercase tracking-widest py-2 rounded-lg transition-all",
+                  searchTab === 'chats' ? "bg-card shadow-sm text-primary" : "text-muted-foreground hover:text-foreground"
+                )}
+                onClick={() => setSearchTab('chats')}
+              >
+                Chats
               </button>
             </div>
 
